@@ -130,7 +130,7 @@ import { clamp } from "./utils/clamp";
     let captionVersion = 0;
     let currentVideoId: string | null = null;
     let x2speed: {
-        overlay: HTMLElement;
+        seek: HTMLElement;
         observer: MutationObserver;
     } | null = null;
     let volumePanel: {
@@ -371,29 +371,27 @@ import { clamp } from "./utils/clamp";
      * This is to respect YouTube's hold to x2 speed feature.
      */
     function listenX2Speed() {
-        const overlay = document.querySelector(
-            ".ytp-overlay.ytp-speedmaster-overlay",
-        );
-        if (overlay === null || !(overlay instanceof HTMLElement)) {
+        const seek = document.querySelector(".ytp-unified-seek-text");
+        if (seek === null || !(seek instanceof HTMLElement)) {
             return;
         }
 
         const observer = new MutationObserver((mutationList) => {
             for (const mutation of mutationList) {
-                if (mutation.type !== "attributes" || x2speed === null) {
+                if (mutation.type !== "childList" || x2speed === null) {
                     continue;
                 }
 
-                if (x2speed.overlay.style.display === "none") {
+                if (!x2speed.seek.hasChildNodes()) {
                     onBoostEnd();
                 } else {
                     onBoostStart();
                 }
             }
         });
-        observer.observe(overlay, { attributeFilter: ["style"] });
+        observer.observe(seek, { childList: true });
         x2speed = {
-            overlay,
+            seek,
             observer,
         };
     }
