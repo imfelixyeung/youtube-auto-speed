@@ -67,7 +67,7 @@
             font: inherit;
             cursor: pointer;
 
-            &[data-master="true"] {
+            &[data-role="master"] {
                 color: #4ade80;
             }
 

@@ -60,10 +60,17 @@ export type TimedTextMessagePayload = {
     data: TimedText;
 };
 
+export type AlignmentRole = "standalone" | "master" | "follower";
+
 /** Content -> background -> tabs: promote a tab to alignment master. */
 export type AlignmentPromoteMessage = {
     type: "ALIGNMENT_PROMOTE";
     playerId: string;
+};
+
+/** Master content -> background -> tabs: release all alignment sync. */
+export type AlignmentReleaseMessage = {
+    type: "ALIGNMENT_RELEASE";
 };
 
 /** Master content -> background -> followers: master playhead position. */
@@ -87,5 +94,6 @@ export type AlignmentResultPayload = {
 export type AlignmentMessage =
     | TimedTextMessagePayload
     | AlignmentPromoteMessage
+    | AlignmentReleaseMessage
     | AlignmentMasterTimeMessage
     | AlignmentResultPayload;

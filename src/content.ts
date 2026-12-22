@@ -176,7 +176,7 @@ import { clamp } from "./utils/clamp";
     const overlay = createChartOverlay(log, {
         onBoostStart,
         onBoostEnd,
-        onAlignmentMaster: () => alignmentService.promote(),
+        onAlignmentToggle: () => alignmentService.toggle(),
     });
 
     const speed = new SpeedController({
@@ -205,7 +205,7 @@ import { clamp } from "./utils/clamp";
         playerId,
         getVideo: () => video,
         speedTracks,
-        onRoleChange: (role) => overlay.setAlignmentMaster(role === "master"),
+        onRoleChange: (role) => overlay.setAlignmentRole(role),
         onTracksChanged: () => {
             speedTracks.flatten(true);
             updateSpeed();

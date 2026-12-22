@@ -25,7 +25,21 @@ const sentMessages: AlignmentMessage[] = [];
     },
 };
 
-const { ALIGNMENT_TRACK_NAME, AlignmentService } = await import("./service");
+const {
+    ALIGNMENT_TRACK_NAME,
+    AlignmentService,
+    MAX_SYNC_RATE,
+    MIN_SYNC_RATE,
+    SYNC_HORIZON_SECONDS,
+} = await import("./service");
+
+function expectedRate(errorSeconds: number) {
+    const rate = Math.min(
+        MAX_SYNC_RATE,
+        Math.max(MIN_SYNC_RATE, 1 + errorSeconds / SYNC_HORIZON_SECONDS),
+    );
+    return Math.round(rate / 0.01) * 0.01;
+}
 
 function makeCaptions(offsetMs: number): TimedText {
     const words = [
@@ -270,6 +284,46 @@ describe("AlignmentService", () => {
         expect(speedTracks.get(ALIGNMENT_TRACK_NAME).enabled).toBeTrue();
     });
 
+    it("releases all sync when MASTER is toggled off and on release messages", () => {
+        const { speedTracks, service } = createHarness("master");
+
+        service.toggle();
+        expect(service.getRole()).toBe("master");
+        expect(sentMessages).toEqual([
+            { type: "ALIGNMENT_PROMOTE", playerId: "master" },
+        ]);
+
+        service.toggle();
+        expect(service.getRole()).toBe("standalone");
+        expect(speedTracks.get("normal").enabled).toBeTrue();
+        expect(speedTracks.get(ALIGNMENT_TRACK_NAME).enabled).toBeFalse();
+        expect(sentMessages).toEqual([
+            { type: "ALIGNMENT_PROMOTE", playerId: "master" },
+            { type: "ALIGNMENT_RELEASE" },
+        ]);
+
+        service.promote();
+        service.handleMessage({ type: "ALIGNMENT_RELEASE" });
+        expect(service.getRole()).toBe("standalone");
+        expect(speedTracks.get("normal").enabled).toBeTrue();
+    });
+
+    it("promotes a follower when its badge is toggled", () => {
+        const { service } = createHarness("follower");
+        service.handleMessage({
+            type: "ALIGNMENT_PROMOTE",
+            playerId: "other",
+        });
+        sentMessages.length = 0;
+
+        service.toggle();
+
+        expect(service.getRole()).toBe("master");
+        expect(sentMessages).toEqual([
+            { type: "ALIGNMENT_PROMOTE", playerId: "follower" },
+        ]);
+    });
+
     it("speeds up a follower that is behind the master", () => {
         const { video, speedTracks, service } = createHarness();
         video.currentTime = 6;
@@ -290,7 +344,9 @@ describe("AlignmentService", () => {
         });
         service.update();
 
-        expect(speedTracks.get(ALIGNMENT_TRACK_NAME).data.value).toBe(2);
+        expect(speedTracks.get(ALIGNMENT_TRACK_NAME).data.value).toBe(
+            expectedRate(4),
+        );
         expect(speedTracks.flatten().intervals[0]?.data.label).toBe(
             "Alignment",
         );
@@ -316,7 +372,9 @@ describe("AlignmentService", () => {
         });
         service.update();
 
-        expect(speedTracks.get(ALIGNMENT_TRACK_NAME).data.value).toBe(0.5);
+        expect(speedTracks.get(ALIGNMENT_TRACK_NAME).data.value).toBe(
+            expectedRate(-4),
+        );
     });
 
     it("holds 1x within the deadband or when master is paused/stale", () => {

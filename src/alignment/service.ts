@@ -5,6 +5,8 @@ import type {
     AlignmentMasterTimeMessage,
     AlignmentMessage,
     AlignmentPromoteMessage,
+    AlignmentReleaseMessage,
+    AlignmentRole,
     TimedText,
     TimedTextMessagePayload,
 } from "../types";
@@ -23,8 +25,6 @@ export type AlignmentSpeedTracks = Tracks<
     NumberData
 >;
 
-export type AlignmentRole = "standalone" | "master" | "follower";
-
 const NON_ALIGNMENT_TRACKS = [
     "normal",
     "silent",
@@ -33,11 +33,11 @@ const NON_ALIGNMENT_TRACKS = [
 ] as const;
 
 /** Seconds the follower takes to close the gap to the master. */
-const SYNC_HORIZON_SECONDS = 1;
+export const SYNC_HORIZON_SECONDS = 1;
 /** Ignore tiny errors to avoid jittering playbackRate around 1x. */
-const DEADBAND_SECONDS = 0.05;
-const MIN_SYNC_RATE = 1 / 8;
-const MAX_SYNC_RATE = 8;
+export const DEADBAND_SECONDS = 0.05;
+export const MIN_SYNC_RATE = 1 / 8;
+export const MAX_SYNC_RATE = 8;
 const MASTER_HEARTBEAT_MS = 500;
 /** Stop extrapolating master time if its updates go missing (e.g. throttled tab). */
 const MASTER_STATE_TIMEOUT_MS = 2_000;
@@ -109,6 +109,15 @@ export class AlignmentService {
         }, MASTER_HEARTBEAT_MS);
     }
 
+    /** Badge click: promote when not master, release all sync when master. */
+    public toggle() {
+        if (this.role === "master") {
+            this.release();
+        } else {
+            this.promote();
+        }
+    }
+
     /** Promote this tab to master and tell the background to update all roles. */
     public promote() {
         if (this.role === "master") return;
@@ -118,6 +127,16 @@ export class AlignmentService {
             type: "ALIGNMENT_PROMOTE",
             playerId: this.options.playerId,
         } satisfies AlignmentPromoteMessage);
+    }
+
+    /** Release sync across all tabs, returning everyone to standalone. */
+    public release() {
+        if (this.role !== "master") return;
+
+        this.setRole("standalone");
+        sendMessage({
+            type: "ALIGNMENT_RELEASE",
+        } satisfies AlignmentReleaseMessage);
     }
 
     public sendCaptions(data: TimedText) {
@@ -167,6 +186,10 @@ export class AlignmentService {
                     sentAt: message.sentAt,
                 };
                 this.recomputeRate();
+                break;
+            }
+            case "ALIGNMENT_RELEASE": {
+                this.setRole("standalone");
                 break;
             }
             case "TIMED_TEXT":

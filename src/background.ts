@@ -99,6 +99,20 @@ chrome.runtime.onMessage.addListener((message: AlignmentMessage, sender) => {
             scheduleAlignmentResults();
             break;
         }
+        case "ALIGNMENT_RELEASE": {
+            if (tabId !== masterTabId) return;
+            masterTabId = null;
+            if (alignmentTimer !== null) {
+                clearTimeout(alignmentTimer);
+                alignmentTimer = null;
+            }
+            const tabIds = new Set(tabs.keys());
+            tabIds.add(tabId);
+            for (const id of tabIds) {
+                sendToTab(id, message);
+            }
+            break;
+        }
         case "ALIGNMENT_MASTER_TIME": {
             if (tabId !== masterTabId) return;
             const master = tabs.get(masterTabId);

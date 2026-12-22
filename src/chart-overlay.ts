@@ -20,7 +20,11 @@ import {
     type TimeSavedPoint,
     timeSavedAt,
 } from "./time-saved";
-import { type AutoSpeedConfig, autoSpeedConfigSpeedKeys } from "./types";
+import {
+    type AlignmentRole,
+    type AutoSpeedConfig,
+    autoSpeedConfigSpeedKeys,
+} from "./types";
 import { cssVar } from "./utils/css-var";
 import { Warpspeed } from "./warpspeed";
 
@@ -56,7 +60,7 @@ export type ChartOverlay = {
      * and the time-saved element is hidden.
      */
     setBadgeActive: (active: boolean) => void;
-    setAlignmentMaster: (master: boolean) => void;
+    setAlignmentRole: (role: AlignmentRole) => void;
 };
 
 Chart.register(
@@ -83,7 +87,7 @@ export function createChartOverlay(
     options: {
         onBoostStart: () => void;
         onBoostEnd: () => void;
-        onAlignmentMaster: () => void;
+        onAlignmentToggle: () => void;
     },
 ): ChartOverlay {
     let overlay: HTMLElement | null = null;
@@ -134,12 +138,12 @@ export function createChartOverlay(
         alignmentRole = document.createElement("button");
         alignmentRole.className = "auto-speed-alignment-role";
         alignmentRole.setAttribute("auto-speed-alignment-role", "");
-        alignmentRole.dataset.master = "false";
-        alignmentRole.textContent = "follower";
+        alignmentRole.dataset.role = "standalone";
+        alignmentRole.textContent = "sync";
 
         alignmentRole.addEventListener("click", (e) => {
             e.stopPropagation();
-            options.onAlignmentMaster();
+            options.onAlignmentToggle();
         });
 
         statusEl.appendChild(timeSaved);
@@ -455,10 +459,15 @@ export function createChartOverlay(
         warpspeed?.draw();
     }
 
-    function setAlignmentMaster(master: boolean) {
+    function setAlignmentRole(role: AlignmentRole) {
         if (!alignmentRole) return;
-        alignmentRole.textContent = master ? "MASTER" : "follower";
-        alignmentRole.dataset.master = String(master);
+        alignmentRole.textContent =
+            role === "master"
+                ? "MASTER"
+                : role === "follower"
+                  ? "follower"
+                  : "sync";
+        alignmentRole.dataset.role = role;
     }
 
     return {
@@ -473,6 +482,6 @@ export function createChartOverlay(
         getTimeSavedAt,
         getExpectedTimeSaved,
         setBadgeActive,
-        setAlignmentMaster,
+        setAlignmentRole,
     };
 }

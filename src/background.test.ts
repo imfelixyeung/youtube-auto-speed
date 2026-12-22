@@ -143,6 +143,57 @@ describe("background alignment coordination", () => {
         ]);
     });
 
+    it("broadcasts release from the master and stops forwarding master timing", async () => {
+        await waitForAlignment();
+        sent.length = 0;
+        emit({ type: "TIMED_TEXT", playerId: "p1", data: makeCaptions(0) }, 1);
+        emit(
+            { type: "TIMED_TEXT", playerId: "p2", data: makeCaptions(3_000) },
+            2,
+        );
+        emit({ type: "ALIGNMENT_PROMOTE", playerId: "p1" }, 1);
+        sent.length = 0;
+
+        // Only the master can release sync.
+        emit({ type: "ALIGNMENT_RELEASE" }, 2);
+        expect(sent).toEqual([]);
+
+        emit({ type: "ALIGNMENT_RELEASE" }, 1);
+        expect(
+            sent.every((item) => item.message.type === "ALIGNMENT_RELEASE"),
+        ).toBeTrue();
+        expect(sent.map((item) => item.tabId).sort()).toEqual([1, 2, 3]);
+
+        sent.length = 0;
+        emit(
+            {
+                type: "ALIGNMENT_MASTER_TIME",
+                playerId: "p1",
+                time: 10,
+                rate: 1,
+                paused: false,
+                sentAt: 123,
+            },
+            1,
+        );
+        expect(sent).toEqual([]);
+
+        emit(
+            { type: "TIMED_TEXT", playerId: "p2", data: makeCaptions(3_000) },
+            2,
+        );
+        await waitForAlignment();
+        expect(sent).toContainEqual({
+            tabId: 2,
+            message: {
+                type: "ALIGNMENT_RESULT",
+                playerId: "p2",
+                masterPlayerId: null,
+                anchors: [],
+            },
+        });
+    });
+
     it("broadcasts promotion and clears alignment when the master tab closes", async () => {
         await waitForAlignment();
         sent.length = 0;
