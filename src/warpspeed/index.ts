@@ -74,7 +74,10 @@ class Star {
 
     private setIsOffScreen() {
         const { width, height } = this.options;
-        const { headX, headY, tailX, tailY } = this;
+        const headX = this.headX,
+            headY = this.headY,
+            tailX = this.tailX,
+            tailY = this.tailY;
         const headOff =
             headX < 0 || headX > width || headY < 0 || headY > height;
         const tailOff =
