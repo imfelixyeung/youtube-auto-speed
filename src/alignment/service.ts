@@ -1,0 +1,277 @@
+import { SPEED_STEP } from "../config";
+import type { NumberData } from "../curve";
+import type { Tracks } from "../speed/tracks";
+import type {
+    AlignmentMasterTimeMessage,
+    AlignmentMessage,
+    AlignmentPromoteMessage,
+    TimedText,
+    TimedTextMessagePayload,
+} from "../types";
+import { clamp } from "../utils/clamp";
+import { type Anchor, mapTime } from "./align";
+
+export const ALIGNMENT_TRACK_NAME = "alignment";
+
+export type AlignmentSpeedTracks = Tracks<
+    | "normal"
+    | "boost"
+    | "silent"
+    | "smartSkip"
+    | "skipSegments"
+    | typeof ALIGNMENT_TRACK_NAME,
+    NumberData
+>;
+
+export type AlignmentRole = "standalone" | "master" | "follower";
+
+const NON_ALIGNMENT_TRACKS = [
+    "normal",
+    "silent",
+    "smartSkip",
+    "skipSegments",
+] as const;
+
+/** Seconds the follower takes to close the gap to the master. */
+const SYNC_HORIZON_SECONDS = 1;
+/** Ignore tiny errors to avoid jittering playbackRate around 1x. */
+const DEADBAND_SECONDS = 0.05;
+const MIN_SYNC_RATE = 1 / 8;
+const MAX_SYNC_RATE = 8;
+const MASTER_HEARTBEAT_MS = 500;
+/** Stop extrapolating master time if its updates go missing (e.g. throttled tab). */
+const MASTER_STATE_TIMEOUT_MS = 2_000;
+
+type MasterState = {
+    time: number;
+    rate: number;
+    paused: boolean;
+    sentAt: number;
+};
+
+function sendMessage(message: AlignmentMessage) {
+    void chrome.runtime.sendMessage(message).catch(() => {});
+}
+
+/**
+ * Owns the alignment role (standalone / master / follower) and caption-based
+ * sync for one YouTube tab.
+ *
+ * Standalone and master tabs run all the normal auto-speed tracks untouched.
+ * Followers disable those tracks and drive `speedTracks.get("alignment")` from
+ * the anchors sent by the background script and the master's playhead updates.
+ */
+export class AlignmentService {
+    private role: AlignmentRole | null = null;
+    private anchors: Anchor[] = [];
+    private masterState: MasterState | null = null;
+    private currentRate = 1;
+    private boostEnabledBeforeFollower = false;
+
+    constructor(
+        private options: {
+            playerId: string;
+            getVideo: () => HTMLVideoElement | null;
+            speedTracks: AlignmentSpeedTracks;
+            onRoleChange: (role: AlignmentRole) => void;
+            onTracksChanged: () => void;
+            log: (...args: unknown[]) => void;
+        },
+    ) {
+        // No master has been chosen yet: keep all normal auto-speed behavior.
+        this.setRole("standalone");
+    }
+
+    public getRole(): AlignmentRole {
+        return this.role ?? "standalone";
+    }
+
+    public getIsMaster() {
+        return this.role === "master";
+    }
+
+    /** Start broadcasting this tab's playhead when it is the master. */
+    public start() {
+        setInterval(() => {
+            if (this.role !== "master") return;
+
+            const video = this.options.getVideo();
+            if (!video) return;
+
+            sendMessage({
+                type: "ALIGNMENT_MASTER_TIME",
+                playerId: this.options.playerId,
+                time: video.currentTime,
+                rate: video.playbackRate,
+                paused: video.paused || video.ended,
+                sentAt: Date.now(),
+            } satisfies AlignmentMasterTimeMessage);
+        }, MASTER_HEARTBEAT_MS);
+    }
+
+    /** Promote this tab to master and tell the background to update all roles. */
+    public promote() {
+        if (this.role === "master") return;
+
+        this.setRole("master");
+        sendMessage({
+            type: "ALIGNMENT_PROMOTE",
+            playerId: this.options.playerId,
+        } satisfies AlignmentPromoteMessage);
+    }
+
+    public sendCaptions(data: TimedText) {
+        sendMessage({
+            type: "TIMED_TEXT",
+            playerId: this.options.playerId,
+            data,
+        } satisfies TimedTextMessagePayload);
+    }
+
+    public handleMessage(message: AlignmentMessage) {
+        switch (message.type) {
+            case "ALIGNMENT_PROMOTE": {
+                this.setRole(
+                    message.playerId === this.options.playerId
+                        ? "master"
+                        : "follower",
+                );
+                break;
+            }
+            case "ALIGNMENT_RESULT": {
+                if (
+                    this.role === "master" ||
+                    message.playerId !== this.options.playerId
+                ) {
+                    return;
+                }
+                this.setRole(
+                    message.masterPlayerId ? "follower" : "standalone",
+                );
+                this.anchors = message.masterPlayerId ? message.anchors : [];
+                this.recomputeRate();
+                break;
+            }
+            case "ALIGNMENT_MASTER_TIME": {
+                if (
+                    this.role === "master" ||
+                    message.playerId === this.options.playerId
+                ) {
+                    return;
+                }
+                this.setRole("follower");
+                this.masterState = {
+                    time: message.time,
+                    rate: message.rate,
+                    paused: message.paused,
+                    sentAt: message.sentAt,
+                };
+                this.recomputeRate();
+                break;
+            }
+            case "TIMED_TEXT":
+                break;
+        }
+    }
+
+    /** Called each animation frame so the follower keeps tracking the master. */
+    public update() {
+        if (this.role === "follower") {
+            this.recomputeRate();
+        }
+    }
+
+    private setRole(role: AlignmentRole) {
+        if (role === this.role) return;
+
+        if (role === "follower") {
+            this.options.log("Became alignment follower");
+            this.boostEnabledBeforeFollower =
+                this.options.speedTracks.get("boost").enabled;
+        } else if (role === "master") {
+            this.options.log("Became alignment master");
+        }
+
+        this.role = role;
+        this.anchors = [];
+        this.masterState = null;
+        this.currentRate = 1;
+
+        const { speedTracks } = this.options;
+        speedTracks.get(ALIGNMENT_TRACK_NAME).data.value = 1;
+        speedTracks.get(ALIGNMENT_TRACK_NAME).enabled = role === "follower";
+
+        const syncOnly = role === "follower";
+        for (const name of NON_ALIGNMENT_TRACKS) {
+            speedTracks.get(name).enabled = !syncOnly;
+        }
+        speedTracks.get("boost").enabled = syncOnly
+            ? false
+            : this.boostEnabledBeforeFollower;
+
+        this.options.onRoleChange(role);
+        this.options.onTracksChanged();
+    }
+
+    private applyRate(rate: number) {
+        const rounded = Math.round(rate / SPEED_STEP) * SPEED_STEP;
+        if (rounded === this.currentRate) return;
+
+        this.currentRate = rounded;
+        this.options.speedTracks.get(ALIGNMENT_TRACK_NAME).data.value = rounded;
+        this.options.onTracksChanged();
+    }
+
+    private recomputeRate() {
+        if (
+            this.role !== "follower" ||
+            this.anchors.length < 2 ||
+            !this.masterState ||
+            this.masterState.paused
+        ) {
+            this.applyRate(1);
+            return;
+        }
+
+        const video = this.options.getVideo();
+        if (!video || video.paused || video.ended) {
+            this.applyRate(1);
+            return;
+        }
+
+        const elapsedMs = Date.now() - this.masterState.sentAt;
+        if (
+            elapsedMs > MASTER_STATE_TIMEOUT_MS ||
+            elapsedMs < -MASTER_STATE_TIMEOUT_MS
+        ) {
+            this.applyRate(1);
+            return;
+        }
+
+        // Extrapolate the master's playhead using its playback rate so slow
+        // heartbeat intervals don't introduce a constant lag.
+        const masterTimeSeconds =
+            this.masterState.time +
+            (elapsedMs / 1000) * Math.max(0, this.masterState.rate);
+
+        const targetMs = mapTime(masterTimeSeconds * 1000, this.anchors);
+        if (targetMs === null) {
+            this.applyRate(1);
+            return;
+        }
+
+        const errorSeconds = targetMs / 1000 - video.currentTime;
+        if (Math.abs(errorSeconds) <= DEADBAND_SECONDS) {
+            this.applyRate(1);
+            return;
+        }
+
+        // Behind -> speed up; ahead -> slow down.
+        const rate = clamp(
+            1 + errorSeconds / SYNC_HORIZON_SECONDS,
+            MIN_SYNC_RATE,
+            MAX_SYNC_RATE,
+        );
+        this.applyRate(rate);
+    }
+}

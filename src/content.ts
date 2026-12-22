@@ -1,5 +1,10 @@
 import "./content.css";
 import {
+    ALIGNMENT_TRACK_NAME,
+    AlignmentService,
+    type AlignmentSpeedTracks,
+} from "./alignment/service";
+import {
     captionsToRedactedIntervals,
     captionsToSilentIntervals,
     TIMED_TEXT_CACHE,
@@ -35,6 +40,7 @@ import { type InferTrackNames, Track, Tracks } from "./speed/tracks";
 import { formatTimeSavedRatio } from "./time-saved";
 import { TimedInterval } from "./timed-interval";
 import type {
+    AlignmentMessage,
     AutoSpeedCaptionsEvent,
     AutoSpeedConfig,
     AutoSpeedConfigChangedEvent,
@@ -46,6 +52,7 @@ import type {
 import { clamp } from "./utils/clamp";
 
 (() => {
+    const playerId = Math.random().toString(36).substring(2);
     const config: AutoSpeedConfig = {
         enabled: true,
         alwaysShowChart: ALWAYS_SHOW_CHART.defaultValue,
@@ -69,7 +76,9 @@ import { clamp } from "./utils/clamp";
         warpSpeedEnabled: WARP_SPEED.defaultValue,
     };
     let video: HTMLVideoElement | null = null;
-    const speedTracks = new Tracks([
+    // Later tracks override earlier ones; the alignment track sits on top so a
+    // follower's sync rate takes exclusive precedence while it is active.
+    const speedTracks: AlignmentSpeedTracks = new Tracks([
         {
             name: "normal",
             track: new Track("normal", [Track.infinite], {
@@ -109,6 +118,18 @@ import { clamp } from "./utils/clamp";
                 label: "Skip Segments",
                 value: SKIP_SEGMENTS_SPEED.defaultValue,
             }),
+        },
+        {
+            name: ALIGNMENT_TRACK_NAME,
+            track: new Track(
+                ALIGNMENT_TRACK_NAME,
+                [Track.infinite],
+                {
+                    label: "Alignment",
+                    value: 1,
+                },
+                false,
+            ),
         },
     ]);
     const volumeTracks = new Tracks([
@@ -152,10 +173,10 @@ import { clamp } from "./utils/clamp";
         speedTracks.get("boost").enabled = false;
         setBoostSpeed(config.boostSpeed);
     };
-
     const overlay = createChartOverlay(log, {
         onBoostStart,
         onBoostEnd,
+        onAlignmentMaster: () => alignmentService.promote(),
     });
 
     const speed = new SpeedController({
@@ -179,6 +200,20 @@ import { clamp } from "./utils/clamp";
                 `${interval?.data.label ?? ""}@${(volume * 100).toFixed()}%`,
             ),
     });
+
+    const alignmentService = new AlignmentService({
+        playerId,
+        getVideo: () => video,
+        speedTracks,
+        onRoleChange: (role) => overlay.setAlignmentMaster(role === "master"),
+        onTracksChanged: () => {
+            speedTracks.flatten(true);
+            updateSpeed();
+            updateChart();
+        },
+        log,
+    });
+    alignmentService.start();
 
     // Time saved is derived from the cached speed curve, so it only needs a
     // lookup per frame. The DOM only updates when the displayed text actually
@@ -265,6 +300,7 @@ import { clamp } from "./utils/clamp";
     }
 
     function tick() {
+        alignmentService.update();
         updateSpeed();
         volume.update();
         refreshPlayhead();
@@ -469,6 +505,9 @@ import { clamp } from "./utils/clamp";
         updateSpeed();
         updateChart();
         updateBadgeCaptionState();
+
+        // Also send it to background script for alignment processing.
+        alignmentService.sendCaptions(data);
     }
 
     function applySmartSkips(data: SmartSkipIntervals) {
@@ -672,7 +711,7 @@ import { clamp } from "./utils/clamp";
     window.addEventListener("AUTO_SPEED_CAPTIONS", (event) => {
         const { videoId, data } = (event as AutoSpeedCaptionsEvent).detail;
 
-        if (!data || !config.enabled) {
+        if (!data) {
             return;
         }
 
@@ -682,6 +721,12 @@ import { clamp } from "./utils/clamp";
         TIMED_TEXT_CACHE.set(videoId, data);
 
         if (videoId !== currentVideoId) {
+            return;
+        }
+
+        if (!config.enabled) {
+            // Auto speed is off, but alignment still needs this tab's captions.
+            alignmentService.sendCaptions(data);
             return;
         }
 
@@ -779,6 +824,10 @@ import { clamp } from "./utils/clamp";
             overlay.setSpeed(0);
             overlay.tick(0);
         }
+    });
+
+    chrome.runtime.onMessage.addListener((message: AlignmentMessage) => {
+        alignmentService.handleMessage(message);
     });
 
     log("Initialized");

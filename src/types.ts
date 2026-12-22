@@ -1,3 +1,4 @@
+import type { Anchor } from "./alignment/align";
 import type { VideoData } from "./schemas/video-data";
 
 export type EasingFunction = (v: number) => number;
@@ -51,3 +52,40 @@ export type TimedTextEventItem = {
 export type TimedText = {
     events: TimedTextEventItem[];
 };
+
+/** Content -> background: raw captions used to align tabs. */
+export type TimedTextMessagePayload = {
+    type: "TIMED_TEXT";
+    playerId: string;
+    data: TimedText;
+};
+
+/** Content -> background -> tabs: promote a tab to alignment master. */
+export type AlignmentPromoteMessage = {
+    type: "ALIGNMENT_PROMOTE";
+    playerId: string;
+};
+
+/** Master content -> background -> followers: master playhead position. */
+export type AlignmentMasterTimeMessage = {
+    type: "ALIGNMENT_MASTER_TIME";
+    playerId: string;
+    time: number;
+    rate: number;
+    paused: boolean;
+    sentAt: number;
+};
+
+/** Background -> follower: that follower's anchors against the master. */
+export type AlignmentResultPayload = {
+    type: "ALIGNMENT_RESULT";
+    playerId: string;
+    masterPlayerId: string | null;
+    anchors: Anchor[];
+};
+
+export type AlignmentMessage =
+    | TimedTextMessagePayload
+    | AlignmentPromoteMessage
+    | AlignmentMasterTimeMessage
+    | AlignmentResultPayload;

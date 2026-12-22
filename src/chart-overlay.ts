@@ -56,6 +56,7 @@ export type ChartOverlay = {
      * and the time-saved element is hidden.
      */
     setBadgeActive: (active: boolean) => void;
+    setAlignmentMaster: (master: boolean) => void;
 };
 
 Chart.register(
@@ -82,12 +83,14 @@ export function createChartOverlay(
     options: {
         onBoostStart: () => void;
         onBoostEnd: () => void;
+        onAlignmentMaster: () => void;
     },
 ): ChartOverlay {
     let overlay: HTMLElement | null = null;
     let volumeBadge: HTMLElement | null = null;
     let speedBadge: HTMLElement | null = null;
     let timeSaved: HTMLElement | null = null;
+    let alignmentRole: HTMLElement | null = null;
     let badgeActive = true;
     let chart: Chart | null = null;
     let warpspeed: Warpspeed | null = null;
@@ -128,9 +131,21 @@ export function createChartOverlay(
         speedBadge.setAttribute("data-auto-speed-badge", "");
         speedBadge.textContent = "1.00x";
 
+        alignmentRole = document.createElement("button");
+        alignmentRole.className = "auto-speed-alignment-role";
+        alignmentRole.setAttribute("auto-speed-alignment-role", "");
+        alignmentRole.dataset.master = "false";
+        alignmentRole.textContent = "follower";
+
+        alignmentRole.addEventListener("click", (e) => {
+            e.stopPropagation();
+            options.onAlignmentMaster();
+        });
+
         statusEl.appendChild(timeSaved);
         statusEl.appendChild(volumeBadge);
         statusEl.appendChild(speedBadge);
+        statusEl.appendChild(alignmentRole);
         return statusEl;
     }
 
@@ -440,6 +455,12 @@ export function createChartOverlay(
         warpspeed?.draw();
     }
 
+    function setAlignmentMaster(master: boolean) {
+        if (!alignmentRole) return;
+        alignmentRole.textContent = master ? "MASTER" : "follower";
+        alignmentRole.dataset.master = String(master);
+    }
+
     return {
         attach,
         update,
@@ -452,5 +473,6 @@ export function createChartOverlay(
         getTimeSavedAt,
         getExpectedTimeSaved,
         setBadgeActive,
+        setAlignmentMaster,
     };
 }
