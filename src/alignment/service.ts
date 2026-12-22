@@ -93,20 +93,31 @@ export class AlignmentService {
     /** Start broadcasting this tab's playhead when it is the master. */
     public start() {
         setInterval(() => {
-            if (this.role !== "master") return;
-
-            const video = this.options.getVideo();
-            if (!video) return;
-
-            sendMessage({
-                type: "ALIGNMENT_MASTER_TIME",
-                playerId: this.options.playerId,
-                time: video.currentTime,
-                rate: video.playbackRate,
-                paused: video.paused || video.ended,
-                sentAt: Date.now(),
-            } satisfies AlignmentMasterTimeMessage);
+            this.broadcastMasterTime();
         }, MASTER_HEARTBEAT_MS);
+    }
+
+    /** Send an immediate update when the master's video plays or pauses. */
+    public notifyPlaybackChange() {
+        if (this.role === "master") {
+            this.broadcastMasterTime();
+        }
+    }
+
+    private broadcastMasterTime() {
+        if (this.role !== "master") return;
+
+        const video = this.options.getVideo();
+        if (!video) return;
+
+        sendMessage({
+            type: "ALIGNMENT_MASTER_TIME",
+            playerId: this.options.playerId,
+            time: video.currentTime,
+            rate: video.playbackRate,
+            paused: video.paused || video.ended,
+            sentAt: Date.now(),
+        } satisfies AlignmentMasterTimeMessage);
     }
 
     /** Badge click: promote when not master, release all sync when master. */
@@ -178,6 +189,7 @@ export class AlignmentService {
                 ) {
                     return;
                 }
+                const wasPaused = this.masterState?.paused ?? null;
                 this.setRole("follower");
                 this.masterState = {
                     time: message.time,
@@ -185,6 +197,7 @@ export class AlignmentService {
                     paused: message.paused,
                     sentAt: message.sentAt,
                 };
+                this.syncFollowerPlayback(message.paused, wasPaused);
                 this.recomputeRate();
                 break;
             }
@@ -234,6 +247,22 @@ export class AlignmentService {
 
         this.options.onRoleChange(role);
         this.options.onTracksChanged();
+    }
+
+    /**
+     * Mirror the master's pause/unpause onto the follower. Only a master
+     * transition (or first joining a playing master) resumes a paused follower,
+     * so pausing a follower on its own never propagates back to the master.
+     */
+    private syncFollowerPlayback(paused: boolean, wasPaused: boolean | null) {
+        const video = this.options.getVideo();
+        if (!video) return;
+
+        if (paused) {
+            if (!video.paused) video.pause();
+        } else if (wasPaused !== false && video.paused) {
+            void Promise.resolve(video.play()).catch(() => {});
+        }
     }
 
     private applyRate(rate: number) {

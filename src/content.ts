@@ -336,6 +336,7 @@ import { clamp } from "./utils/clamp";
     }
 
     function handlePlay() {
+        alignmentService.notifyPlaybackChange();
         updateSpeed();
         requestTick();
     }
@@ -346,10 +347,12 @@ import { clamp } from "./utils/clamp";
     }
 
     function handlePause() {
+        alignmentService.notifyPlaybackChange();
         speed.set(1);
     }
 
     function handleEnded() {
+        alignmentService.notifyPlaybackChange();
         speed.set(1);
     }
 

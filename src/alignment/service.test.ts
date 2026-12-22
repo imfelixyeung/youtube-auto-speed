@@ -103,12 +103,23 @@ function makeIdentityAnchors(): Anchor[] {
 }
 
 function createHarness(playerId = "follower") {
+    const playCalls: number[] = [];
+    const pauseCalls: number[] = [];
     const video = {
         currentTime: 10,
         playbackRate: 1,
         paused: false,
         ended: false,
-    } as HTMLVideoElement;
+        play: () => {
+            video.paused = false;
+            playCalls.push(video.currentTime);
+            return Promise.resolve();
+        },
+        pause: () => {
+            video.paused = true;
+            pauseCalls.push(video.currentTime);
+        },
+    };
 
     const speedTracks: AlignmentSpeedTracks = new Tracks([
         {
@@ -158,14 +169,14 @@ function createHarness(playerId = "follower") {
 
     const service = new AlignmentService({
         playerId,
-        getVideo: () => video,
+        getVideo: () => video as unknown as HTMLVideoElement,
         speedTracks,
         onRoleChange: () => {},
         onTracksChanged: () => speedTracks.flatten(true),
         log: () => {},
     });
 
-    return { video, speedTracks, service };
+    return { video, speedTracks, service, playCalls, pauseCalls };
 }
 
 const originalLog = console.log;
@@ -419,6 +430,118 @@ describe("AlignmentService", () => {
         });
         service.update();
         expect(speedTracks.get(ALIGNMENT_TRACK_NAME).data.value).toBe(1);
+    });
+
+    it("pauses followers when the master pauses and resumes them when the master unpauses", () => {
+        const { video, speedTracks, service, playCalls, pauseCalls } =
+            createHarness();
+        video.currentTime = 6;
+
+        service.handleMessage({
+            type: "ALIGNMENT_RESULT",
+            playerId: "follower",
+            masterPlayerId: "master",
+            anchors: makeIdentityAnchors(),
+        });
+        const playingMessage = {
+            type: "ALIGNMENT_MASTER_TIME" as const,
+            playerId: "master",
+            time: 10,
+            rate: 1,
+            paused: false,
+            sentAt: Date.now(),
+        };
+        service.handleMessage(playingMessage);
+        service.update();
+        expect(speedTracks.get(ALIGNMENT_TRACK_NAME).data.value).toBe(
+            expectedRate(4),
+        );
+
+        service.handleMessage({ ...playingMessage, paused: true });
+        expect(video.paused).toBeTrue();
+        expect(pauseCalls).toEqual([6]);
+        expect(speedTracks.get(ALIGNMENT_TRACK_NAME).data.value).toBe(1);
+
+        // Repeated paused heartbeats should not call pause() again.
+        service.handleMessage({ ...playingMessage, paused: true });
+        expect(pauseCalls).toHaveLength(1);
+
+        service.handleMessage({ ...playingMessage, sentAt: Date.now() });
+        expect(video.paused).toBeFalse();
+        expect(playCalls).toEqual([6]);
+        service.update();
+        expect(speedTracks.get(ALIGNMENT_TRACK_NAME).data.value).toBe(
+            expectedRate(4),
+        );
+    });
+
+    it("does not resume a follower that paused itself until the master pauses and unpauses", () => {
+        const { video, service, playCalls, pauseCalls } = createHarness();
+        const playingMessage = {
+            type: "ALIGNMENT_MASTER_TIME" as const,
+            playerId: "master",
+            time: 10,
+            rate: 1,
+            paused: false,
+            sentAt: Date.now(),
+        };
+
+        service.handleMessage({
+            type: "ALIGNMENT_RESULT",
+            playerId: "follower",
+            masterPlayerId: "master",
+            anchors: makeIdentityAnchors(),
+        });
+        service.handleMessage(playingMessage);
+
+        // Independent follower pause (not triggered by the service).
+        video.paused = true;
+        service.handleMessage({ ...playingMessage, sentAt: Date.now() + 500 });
+        expect(video.paused).toBeTrue();
+        expect(playCalls).toEqual([]);
+        expect(pauseCalls).toEqual([]);
+
+        service.handleMessage({ ...playingMessage, paused: true });
+        expect(pauseCalls).toEqual([]);
+        service.handleMessage({
+            ...playingMessage,
+            sentAt: Date.now() + 1_000,
+        });
+        expect(video.paused).toBeFalse();
+        expect(playCalls).toEqual([10]);
+    });
+
+    it("immediately broadcasts master playback changes but never follower ones", () => {
+        const { video, service } = createHarness("master");
+        service.promote();
+        sentMessages.length = 0;
+
+        video.paused = true;
+        service.notifyPlaybackChange();
+        expect(sentMessages).toEqual([
+            {
+                type: "ALIGNMENT_MASTER_TIME",
+                playerId: "master",
+                time: 10,
+                rate: 1,
+                paused: true,
+                sentAt: expect.any(Number),
+            },
+        ]);
+
+        sentMessages.length = 0;
+        video.paused = false;
+        service.notifyPlaybackChange();
+        expect(sentMessages).toHaveLength(1);
+        expect(sentMessages[0]).toMatchObject({ paused: false });
+
+        service.handleMessage({ type: "ALIGNMENT_PROMOTE", playerId: "other" });
+        sentMessages.length = 0;
+        video.paused = true;
+        service.notifyPlaybackChange();
+        video.paused = false;
+        service.notifyPlaybackChange();
+        expect(sentMessages).toEqual([]);
     });
 
     it("sends raw captions to the background", () => {
