@@ -25,6 +25,7 @@ const sentMessages: AlignmentMessage[] = [];
     },
 };
 
+const { ALIGNMENT_SEEK_THRESHOLD } = await import("../config");
 const {
     ALIGNMENT_TRACK_NAME,
     AlignmentService,
@@ -105,8 +106,16 @@ function makeIdentityAnchors(): Anchor[] {
 function createHarness(playerId = "follower") {
     const playCalls: number[] = [];
     const pauseCalls: number[] = [];
+    const seeks: number[] = [];
+    let currentTime = 10;
     const video = {
-        currentTime: 10,
+        get currentTime() {
+            return currentTime;
+        },
+        set currentTime(value: number) {
+            currentTime = value;
+            seeks.push(value);
+        },
         playbackRate: 1,
         paused: false,
         ended: false,
@@ -176,7 +185,7 @@ function createHarness(playerId = "follower") {
         log: () => {},
     });
 
-    return { video, speedTracks, service, playCalls, pauseCalls };
+    return { video, speedTracks, service, playCalls, pauseCalls, seeks };
 }
 
 const originalLog = console.log;
@@ -185,6 +194,9 @@ describe("AlignmentService", () => {
     beforeEach(() => {
         sentMessages.length = 0;
         console.log = () => {};
+        ALIGNMENT_SEEK_THRESHOLD.setWithoutSaving(
+            ALIGNMENT_SEEK_THRESHOLD.defaultValue,
+        );
         (globalThis as unknown as { chrome: unknown }).chrome = {
             runtime: {
                 sendMessage: (message: AlignmentMessage) => {
@@ -197,6 +209,9 @@ describe("AlignmentService", () => {
 
     afterEach(() => {
         console.log = originalLog;
+        ALIGNMENT_SEEK_THRESHOLD.setWithoutSaving(
+            ALIGNMENT_SEEK_THRESHOLD.defaultValue,
+        );
     });
 
     it("starts standalone with normal auto-speed tracks enabled and alignment disabled", () => {
@@ -430,6 +445,126 @@ describe("AlignmentService", () => {
         });
         service.update();
         expect(speedTracks.get(ALIGNMENT_TRACK_NAME).data.value).toBe(1);
+    });
+
+    it("never seeks with the default threshold of 0, even for large gaps", () => {
+        const { video, speedTracks, service, seeks } = createHarness();
+        video.currentTime = 10;
+        seeks.length = 0;
+
+        service.handleMessage({
+            type: "ALIGNMENT_RESULT",
+            playerId: "follower",
+            masterPlayerId: "master",
+            anchors: makeIdentityAnchors(),
+        });
+        service.handleMessage({
+            type: "ALIGNMENT_MASTER_TIME",
+            playerId: "master",
+            time: 100,
+            rate: 1,
+            paused: false,
+            sentAt: Date.now(),
+        });
+        service.update();
+
+        expect(seeks).toEqual([]);
+        expect(speedTracks.get(ALIGNMENT_TRACK_NAME).data.value).toBe(
+            expectedRate(90),
+        );
+    });
+
+    it("jumps to the mapped master time when the configured seek threshold is reached", () => {
+        ALIGNMENT_SEEK_THRESHOLD.setWithoutSaving(60);
+        const { video, speedTracks, service, seeks } = createHarness();
+        video.currentTime = 10;
+        seeks.length = 0;
+
+        service.handleMessage({
+            type: "ALIGNMENT_RESULT",
+            playerId: "follower",
+            masterPlayerId: "master",
+            anchors: makeIdentityAnchors(),
+        });
+        service.handleMessage({
+            type: "ALIGNMENT_MASTER_TIME",
+            playerId: "master",
+            time: 100,
+            rate: 1,
+            paused: false,
+            sentAt: Date.now(),
+        });
+        service.update();
+
+        expect(seeks).toEqual([100]);
+        expect(video.currentTime).toBe(100);
+        expect(speedTracks.get(ALIGNMENT_TRACK_NAME).data.value).toBe(1);
+
+        // Wait for the seek to settle without re-seeking or applying a rate.
+        service.update();
+        expect(seeks).toEqual([100]);
+        expect(speedTracks.get(ALIGNMENT_TRACK_NAME).data.value).toBe(1);
+
+        video.currentTime = 100;
+        seeks.length = 0;
+        service.update();
+        expect(seeks).toEqual([]);
+        expect(speedTracks.get(ALIGNMENT_TRACK_NAME).data.value).toBe(1);
+    });
+
+    it("seeks ahead as well as behind when the follower is past the threshold", () => {
+        ALIGNMENT_SEEK_THRESHOLD.setWithoutSaving(60);
+        const { video, speedTracks, service, seeks } = createHarness();
+        video.currentTime = 70;
+        seeks.length = 0;
+
+        service.handleMessage({
+            type: "ALIGNMENT_RESULT",
+            playerId: "follower",
+            masterPlayerId: "master",
+            anchors: makeIdentityAnchors(),
+        });
+        service.handleMessage({
+            type: "ALIGNMENT_MASTER_TIME",
+            playerId: "master",
+            time: 10,
+            rate: 1,
+            paused: false,
+            sentAt: Date.now(),
+        });
+        service.update();
+
+        expect(seeks).toEqual([10]);
+        expect(video.currentTime).toBe(10);
+        expect(speedTracks.get(ALIGNMENT_TRACK_NAME).data.value).toBe(1);
+    });
+
+    it("uses playback rate instead of seeking for gaps below the threshold", () => {
+        ALIGNMENT_SEEK_THRESHOLD.setWithoutSaving(60);
+        const { video, speedTracks, service, seeks } = createHarness();
+        video.currentTime = 69;
+        seeks.length = 0;
+
+        service.handleMessage({
+            type: "ALIGNMENT_RESULT",
+            playerId: "follower",
+            masterPlayerId: "master",
+            anchors: makeIdentityAnchors(),
+        });
+        service.handleMessage({
+            type: "ALIGNMENT_MASTER_TIME",
+            playerId: "master",
+            time: 10,
+            rate: 1,
+            paused: false,
+            sentAt: Date.now(),
+        });
+        service.update();
+
+        expect(seeks).toEqual([]);
+        expect(speedTracks.get(ALIGNMENT_TRACK_NAME).data.value).toBe(
+            expectedRate(-59),
+        );
     });
 
     it("pauses followers when the master pauses and resumes them when the master unpauses", () => {

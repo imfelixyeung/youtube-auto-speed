@@ -1,4 +1,4 @@
-import { SPEED_STEP } from "../config";
+import { ALIGNMENT_SEEK_THRESHOLD, SPEED_STEP } from "../config";
 import type { NumberData } from "../curve";
 import type { Tracks } from "../speed/tracks";
 import type {
@@ -41,6 +41,8 @@ export const MAX_SYNC_RATE = 8;
 const MASTER_HEARTBEAT_MS = 500;
 /** Stop extrapolating master time if its updates go missing (e.g. throttled tab). */
 const MASTER_STATE_TIMEOUT_MS = 2_000;
+/** Fallback if a seek never settles (e.g. YouTube blocks the seek). */
+const SEEK_SETTLE_TIMEOUT_MS = 2_000;
 
 type MasterState = {
     time: number;
@@ -67,6 +69,8 @@ export class AlignmentService {
     private masterState: MasterState | null = null;
     private currentRate = 1;
     private boostEnabledBeforeFollower = false;
+    private pendingSeek: { targetSeconds: number; sentAt: number } | null =
+        null;
 
     constructor(
         private options: {
@@ -232,6 +236,7 @@ export class AlignmentService {
         this.anchors = [];
         this.masterState = null;
         this.currentRate = 1;
+        this.pendingSeek = null;
 
         const { speedTracks } = this.options;
         speedTracks.get(ALIGNMENT_TRACK_NAME).data.value = 1;
@@ -312,7 +317,35 @@ export class AlignmentService {
             return;
         }
 
-        const errorSeconds = targetMs / 1000 - video.currentTime;
+        const targetSeconds = targetMs / 1000;
+
+        // Avoid issuing repeated seeks while the browser is still processing
+        // the jump; hold 1x until playback reaches the target.
+        if (this.pendingSeek) {
+            const settled =
+                Math.abs(video.currentTime - this.pendingSeek.targetSeconds) <=
+                    DEADBAND_SECONDS ||
+                Date.now() - this.pendingSeek.sentAt >= SEEK_SETTLE_TIMEOUT_MS;
+            if (settled) {
+                this.pendingSeek = null;
+            } else {
+                this.applyRate(1);
+                return;
+            }
+        }
+
+        const errorSeconds = targetSeconds - video.currentTime;
+        const seekThreshold = ALIGNMENT_SEEK_THRESHOLD.value;
+        if (seekThreshold > 0 && Math.abs(errorSeconds) >= seekThreshold) {
+            this.options.log(
+                `Alignment jump: ${errorSeconds.toFixed(1)}s gap, seeking to ${targetSeconds.toFixed(1)}s`,
+            );
+            this.pendingSeek = { targetSeconds, sentAt: Date.now() };
+            video.currentTime = targetSeconds;
+            this.applyRate(1);
+            return;
+        }
+
         if (Math.abs(errorSeconds) <= DEADBAND_SECONDS) {
             this.applyRate(1);
             return;
