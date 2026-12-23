@@ -71,6 +71,7 @@ export class AlignmentService {
     private boostEnabledBeforeFollower = false;
     private pendingSeek: { targetSeconds: number; sentAt: number } | null =
         null;
+    private lastReportedOffset: number | null = null;
 
     constructor(
         private options: {
@@ -78,6 +79,7 @@ export class AlignmentService {
             getVideo: () => HTMLVideoElement | null;
             speedTracks: AlignmentSpeedTracks;
             onRoleChange: (role: AlignmentRole) => void;
+            onOffsetChange: (offsetSeconds: number | null) => void;
             onTracksChanged: () => void;
             log: (...args: unknown[]) => void;
         },
@@ -184,6 +186,7 @@ export class AlignmentService {
                 );
                 this.anchors = message.masterPlayerId ? message.anchors : [];
                 this.recomputeRate();
+                this.reportOffset();
                 break;
             }
             case "ALIGNMENT_MASTER_TIME": {
@@ -203,6 +206,7 @@ export class AlignmentService {
                 };
                 this.syncFollowerPlayback(message.paused, wasPaused);
                 this.recomputeRate();
+                this.reportOffset();
                 break;
             }
             case "ALIGNMENT_RELEASE": {
@@ -218,7 +222,19 @@ export class AlignmentService {
     public update() {
         if (this.role === "follower") {
             this.recomputeRate();
+            this.reportOffset();
         }
+    }
+
+    /**
+     * Follower playhead minus the aligned master time, in seconds. Positive
+     * means the follower is ahead; null when alignment is unknown.
+     */
+    public getFollowerOffsetSeconds(): number | null {
+        const video = this.options.getVideo();
+        const targetSeconds = this.getMappedTargetSeconds();
+        if (!video || targetSeconds === null) return null;
+        return video.currentTime - targetSeconds;
     }
 
     private setRole(role: AlignmentRole) {
@@ -252,6 +268,7 @@ export class AlignmentService {
 
         this.options.onRoleChange(role);
         this.options.onTracksChanged();
+        this.reportOffset();
     }
 
     /**
@@ -279,13 +296,48 @@ export class AlignmentService {
         this.options.onTracksChanged();
     }
 
-    private recomputeRate() {
+    /** Mapped follower time for the master's playhead, or null if unknown. */
+    private getMappedTargetSeconds(): number | null {
         if (
             this.role !== "follower" ||
             this.anchors.length < 2 ||
-            !this.masterState ||
-            this.masterState.paused
+            !this.masterState
         ) {
+            return null;
+        }
+
+        const elapsedMs = Date.now() - this.masterState.sentAt;
+        if (
+            elapsedMs > MASTER_STATE_TIMEOUT_MS ||
+            elapsedMs < -MASTER_STATE_TIMEOUT_MS
+        ) {
+            return null;
+        }
+
+        // Extrapolate the master's playhead using its playback rate so slow
+        // heartbeat intervals don't introduce a constant lag.
+        const masterTimeSeconds =
+            this.masterState.time +
+            (this.masterState.paused
+                ? 0
+                : (elapsedMs / 1000) * Math.max(0, this.masterState.rate));
+
+        const targetMs = mapTime(masterTimeSeconds * 1000, this.anchors);
+        return targetMs === null ? null : targetMs / 1000;
+    }
+
+    /** Notify the overlay only when the whole-second offset changes. */
+    private reportOffset() {
+        const raw = this.getFollowerOffsetSeconds();
+        const rounded = raw === null ? null : Math.round(raw);
+        if (Object.is(rounded, this.lastReportedOffset)) return;
+
+        this.lastReportedOffset = rounded;
+        this.options.onOffsetChange(rounded);
+    }
+
+    private recomputeRate() {
+        if (this.role !== "follower" || this.masterState?.paused) {
             this.applyRate(1);
             return;
         }
@@ -296,28 +348,11 @@ export class AlignmentService {
             return;
         }
 
-        const elapsedMs = Date.now() - this.masterState.sentAt;
-        if (
-            elapsedMs > MASTER_STATE_TIMEOUT_MS ||
-            elapsedMs < -MASTER_STATE_TIMEOUT_MS
-        ) {
+        const targetSeconds = this.getMappedTargetSeconds();
+        if (targetSeconds === null) {
             this.applyRate(1);
             return;
         }
-
-        // Extrapolate the master's playhead using its playback rate so slow
-        // heartbeat intervals don't introduce a constant lag.
-        const masterTimeSeconds =
-            this.masterState.time +
-            (elapsedMs / 1000) * Math.max(0, this.masterState.rate);
-
-        const targetMs = mapTime(masterTimeSeconds * 1000, this.anchors);
-        if (targetMs === null) {
-            this.applyRate(1);
-            return;
-        }
-
-        const targetSeconds = targetMs / 1000;
 
         // Avoid issuing repeated seeks while the browser is still processing
         // the jump; hold 1x until playback reaches the target.

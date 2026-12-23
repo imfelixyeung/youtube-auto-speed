@@ -107,6 +107,7 @@ function createHarness(playerId = "follower") {
     const playCalls: number[] = [];
     const pauseCalls: number[] = [];
     const seeks: number[] = [];
+    const offsets: (number | null)[] = [];
     let currentTime = 10;
     const video = {
         get currentTime() {
@@ -181,11 +182,20 @@ function createHarness(playerId = "follower") {
         getVideo: () => video as unknown as HTMLVideoElement,
         speedTracks,
         onRoleChange: () => {},
+        onOffsetChange: (offset) => offsets.push(offset),
         onTracksChanged: () => speedTracks.flatten(true),
         log: () => {},
     });
 
-    return { video, speedTracks, service, playCalls, pauseCalls, seeks };
+    return {
+        video,
+        speedTracks,
+        service,
+        playCalls,
+        pauseCalls,
+        seeks,
+        offsets,
+    };
 }
 
 const originalLog = console.log;
@@ -677,6 +687,61 @@ describe("AlignmentService", () => {
         video.paused = false;
         service.notifyPlaybackChange();
         expect(sentMessages).toEqual([]);
+    });
+
+    it("reports the follower's whole-second offset relative to the master, or null when unknown", () => {
+        const { video, service, offsets } = createHarness();
+        offsets.length = 0;
+
+        service.handleMessage({
+            type: "ALIGNMENT_PROMOTE",
+            playerId: "other",
+        });
+        expect(offsets).toEqual([]);
+
+        const masterTime = {
+            type: "ALIGNMENT_MASTER_TIME" as const,
+            playerId: "master",
+            time: 10,
+            rate: 1,
+            paused: false,
+            sentAt: Date.now(),
+        };
+        service.handleMessage(masterTime);
+        expect(offsets).toEqual([]); // no anchors yet
+
+        service.handleMessage({
+            type: "ALIGNMENT_RESULT",
+            playerId: "follower",
+            masterPlayerId: "master",
+            anchors: makeIdentityAnchors(),
+        });
+        expect(offsets).toEqual([0]); // anchors + timing now known
+
+        video.currentTime = 15;
+        service.handleMessage({ ...masterTime, sentAt: Date.now() });
+        expect(offsets).toEqual([0, 5]); // 5s ahead
+
+        video.currentTime = 5;
+        service.handleMessage({ ...masterTime, sentAt: Date.now() });
+        expect(offsets).toEqual([0, 5, -5]); // 5s behind
+
+        video.currentTime = 10;
+        service.handleMessage({ ...masterTime, sentAt: Date.now() });
+        expect(offsets).toEqual([0, 5, -5, 0]); // aligned
+
+        // Stale master timing means alignment is unknown again.
+        service.handleMessage({
+            ...masterTime,
+            sentAt: Date.now() - 10_000,
+        });
+        expect(offsets).toEqual([0, 5, -5, 0, null]);
+
+        service.handleMessage({ ...masterTime, sentAt: Date.now() });
+        expect(offsets).toEqual([0, 5, -5, 0, null, 0]);
+
+        service.handleMessage({ type: "ALIGNMENT_RELEASE" });
+        expect(offsets).toEqual([0, 5, -5, 0, null, 0, null]);
     });
 
     it("sends raw captions to the background", () => {

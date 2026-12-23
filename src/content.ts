@@ -206,6 +206,7 @@ import { clamp } from "./utils/clamp";
         getVideo: () => video,
         speedTracks,
         onRoleChange: (role) => overlay.setAlignmentRole(role),
+        onOffsetChange: (offset) => overlay.setAlignmentOffset(offset),
         onTracksChanged: () => {
             speedTracks.flatten(true);
             updateSpeed();

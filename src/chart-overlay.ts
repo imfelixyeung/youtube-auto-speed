@@ -61,7 +61,23 @@ export type ChartOverlay = {
      */
     setBadgeActive: (active: boolean) => void;
     setAlignmentRole: (role: AlignmentRole) => void;
+    setAlignmentOffset: (offsetSeconds: number | null) => void;
 };
+
+/** Badge text for the alignment role, including the follower's offset if known. */
+export function formatAlignmentRoleText(
+    role: AlignmentRole,
+    offsetSeconds: number | null,
+): string {
+    if (role === "master") return "MASTER";
+    if (role !== "follower") return "sync";
+
+    if (offsetSeconds === null) return "follower";
+
+    const rounded = Math.round(offsetSeconds);
+    const sign = rounded > 0 ? "+" : "";
+    return `follower ${sign}${rounded}s`;
+}
 
 Chart.register(
     LineController,
@@ -95,6 +111,8 @@ export function createChartOverlay(
     let speedBadge: HTMLElement | null = null;
     let timeSaved: HTMLElement | null = null;
     let alignmentRole: HTMLElement | null = null;
+    let currentAlignmentRole: AlignmentRole = "standalone";
+    let alignmentOffsetSeconds: number | null = null;
     let badgeActive = true;
     let chart: Chart | null = null;
     let warpspeed: Warpspeed | null = null;
@@ -459,15 +477,26 @@ export function createChartOverlay(
         warpspeed?.draw();
     }
 
-    function setAlignmentRole(role: AlignmentRole) {
+    function renderAlignmentRole() {
         if (!alignmentRole) return;
-        alignmentRole.textContent =
-            role === "master"
-                ? "MASTER"
-                : role === "follower"
-                  ? "follower"
-                  : "sync";
-        alignmentRole.dataset.role = role;
+        const text = formatAlignmentRoleText(
+            currentAlignmentRole,
+            alignmentOffsetSeconds,
+        );
+        if (alignmentRole.textContent !== text) {
+            alignmentRole.textContent = text;
+        }
+        alignmentRole.dataset.role = currentAlignmentRole;
+    }
+
+    function setAlignmentRole(role: AlignmentRole) {
+        currentAlignmentRole = role;
+        renderAlignmentRole();
+    }
+
+    function setAlignmentOffset(offsetSeconds: number | null) {
+        alignmentOffsetSeconds = offsetSeconds;
+        renderAlignmentRole();
     }
 
     return {
@@ -483,5 +512,6 @@ export function createChartOverlay(
         getExpectedTimeSaved,
         setBadgeActive,
         setAlignmentRole,
+        setAlignmentOffset,
     };
 }
