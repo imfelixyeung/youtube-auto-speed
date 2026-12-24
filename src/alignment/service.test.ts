@@ -25,7 +25,9 @@ const sentMessages: AlignmentMessage[] = [];
     },
 };
 
-const { ALIGNMENT_SEEK_THRESHOLD } = await import("../config");
+const { ALIGNMENT_MUTE_FOLLOWERS, ALIGNMENT_SEEK_THRESHOLD } = await import(
+    "../config"
+);
 const {
     ALIGNMENT_TRACK_NAME,
     AlignmentService,
@@ -120,6 +122,7 @@ function createHarness(playerId = "follower") {
         playbackRate: 1,
         paused: false,
         ended: false,
+        muted: false,
         play: () => {
             video.paused = false;
             playCalls.push(video.currentTime);
@@ -207,6 +210,9 @@ describe("AlignmentService", () => {
         ALIGNMENT_SEEK_THRESHOLD.setWithoutSaving(
             ALIGNMENT_SEEK_THRESHOLD.defaultValue,
         );
+        ALIGNMENT_MUTE_FOLLOWERS.setWithoutSaving(
+            ALIGNMENT_MUTE_FOLLOWERS.defaultValue,
+        );
         (globalThis as unknown as { chrome: unknown }).chrome = {
             runtime: {
                 sendMessage: (message: AlignmentMessage) => {
@@ -221,6 +227,9 @@ describe("AlignmentService", () => {
         console.log = originalLog;
         ALIGNMENT_SEEK_THRESHOLD.setWithoutSaving(
             ALIGNMENT_SEEK_THRESHOLD.defaultValue,
+        );
+        ALIGNMENT_MUTE_FOLLOWERS.setWithoutSaving(
+            ALIGNMENT_MUTE_FOLLOWERS.defaultValue,
         );
     });
 
@@ -742,6 +751,61 @@ describe("AlignmentService", () => {
 
         service.handleMessage({ type: "ALIGNMENT_RELEASE" });
         expect(offsets).toEqual([0, 5, -5, 0, null, 0, null]);
+    });
+
+    it("mutes followers and restores audio on release or promotion to master", () => {
+        const { video, service } = createHarness("master");
+        expect(video.muted).toBeFalse();
+
+        service.promote();
+        expect(video.muted).toBeFalse();
+
+        service.handleMessage({ type: "ALIGNMENT_PROMOTE", playerId: "other" });
+        expect(video.muted).toBeTrue();
+
+        service.handleMessage({ type: "ALIGNMENT_RELEASE" });
+        expect(video.muted).toBeFalse();
+
+        service.handleMessage({ type: "ALIGNMENT_PROMOTE", playerId: "other" });
+        expect(video.muted).toBeTrue();
+
+        service.handleMessage({
+            type: "ALIGNMENT_PROMOTE",
+            playerId: "master",
+        });
+        expect(service.getIsMaster()).toBeTrue();
+        expect(video.muted).toBeFalse();
+    });
+
+    it("follows the mute followers config toggle live", () => {
+        ALIGNMENT_MUTE_FOLLOWERS.setWithoutSaving(false);
+        const { video, service } = createHarness("follower");
+        service.handleMessage({
+            type: "ALIGNMENT_PROMOTE",
+            playerId: "master",
+        });
+        expect(video.muted).toBeFalse();
+
+        ALIGNMENT_MUTE_FOLLOWERS.setWithoutSaving(true);
+        service.updateMute();
+        expect(video.muted).toBeTrue();
+
+        ALIGNMENT_MUTE_FOLLOWERS.setWithoutSaving(false);
+        service.updateMute();
+        expect(video.muted).toBeFalse();
+    });
+
+    it("restores a follower's original muted state when alignment ends", () => {
+        const { video, service } = createHarness("follower");
+        video.muted = true;
+        service.handleMessage({
+            type: "ALIGNMENT_PROMOTE",
+            playerId: "master",
+        });
+        expect(video.muted).toBeTrue();
+
+        service.handleMessage({ type: "ALIGNMENT_RELEASE" });
+        expect(video.muted).toBeTrue();
     });
 
     it("sends raw captions to the background", () => {

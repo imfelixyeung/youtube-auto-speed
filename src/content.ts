@@ -11,6 +11,7 @@ import {
 } from "./captions";
 import { createChartOverlay } from "./chart-overlay";
 import {
+    ALIGNMENT_MUTE_FOLLOWERS,
     ALWAYS_SHOW_CHART,
     BOOST_SPEED,
     EASING_FUNCTION,
@@ -387,6 +388,7 @@ import { clamp } from "./utils/clamp";
         log("Video attached");
         video = newVideo;
         video.preservesPitch = PRESERVE_PITCH_ENABLED.value;
+        alignmentService.updateMute();
         speed.set(1);
         lastShownTimeSaved = null;
         overlay.setTimeSavedText(formatTimeSavedRatio(0, 0));
@@ -820,6 +822,7 @@ import { clamp } from "./utils/clamp";
         volumeTracks.flatten(true);
         volume.update();
     });
+    ALIGNMENT_MUTE_FOLLOWERS.listen(() => alignmentService.updateMute());
     WARP_SPEED.listen((value) => {
         config.warpSpeedEnabled = value;
         if (!value) {

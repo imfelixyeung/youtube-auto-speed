@@ -1,4 +1,8 @@
-import { ALIGNMENT_SEEK_THRESHOLD, SPEED_STEP } from "../config";
+import {
+    ALIGNMENT_MUTE_FOLLOWERS,
+    ALIGNMENT_SEEK_THRESHOLD,
+    SPEED_STEP,
+} from "../config";
 import type { NumberData } from "../curve";
 import type { Tracks } from "../speed/tracks";
 import type {
@@ -72,6 +76,8 @@ export class AlignmentService {
     private pendingSeek: { targetSeconds: number; sentAt: number } | null =
         null;
     private lastReportedOffset: number | null = null;
+    private previousMuted: boolean | null = null;
+    private mutedByAlignment = false;
 
     constructor(
         private options: {
@@ -99,6 +105,7 @@ export class AlignmentService {
     /** Start broadcasting this tab's playhead when it is the master. */
     public start() {
         setInterval(() => {
+            this.updateMute();
             this.broadcastMasterTime();
         }, MASTER_HEARTBEAT_MS);
     }
@@ -266,9 +273,34 @@ export class AlignmentService {
             ? false
             : this.boostEnabledBeforeFollower;
 
+        this.updateMute();
         this.options.onRoleChange(role);
         this.options.onTracksChanged();
         this.reportOffset();
+    }
+
+    /**
+     * When enabled, only the master keeps audio: followers are muted and their
+     * previous mute state is restored once alignment ends or they are promoted.
+     */
+    public updateMute() {
+        const video = this.options.getVideo();
+        if (!video) return;
+
+        const shouldMute =
+            this.role === "follower" && ALIGNMENT_MUTE_FOLLOWERS.value;
+
+        if (shouldMute) {
+            if (!this.mutedByAlignment) {
+                this.previousMuted = video.muted;
+            }
+            video.muted = true;
+            this.mutedByAlignment = true;
+        } else if (this.mutedByAlignment) {
+            video.muted = this.previousMuted ?? false;
+            this.previousMuted = null;
+            this.mutedByAlignment = false;
+        }
     }
 
     /**

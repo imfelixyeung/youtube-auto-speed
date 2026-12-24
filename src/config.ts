@@ -170,3 +170,9 @@ export const ALIGNMENT_SEEK_THRESHOLD = new NumberConfig({
     max: 300,
     step: 0.1,
 });
+
+export const ALIGNMENT_MUTE_FOLLOWERS = new BooleanConfig({
+    displayName: "Alignment mute followers",
+    storageKey: "alignmentMuteFollowers",
+    defaultValue: true,
+});

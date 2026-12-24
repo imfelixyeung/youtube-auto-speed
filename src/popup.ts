@@ -1,4 +1,5 @@
 import {
+    ALIGNMENT_MUTE_FOLLOWERS,
     ALIGNMENT_SEEK_THRESHOLD,
     ALWAYS_SHOW_CHART,
     BOOST_SPEED,
@@ -36,6 +37,7 @@ const configs = [
     REDACT_VOLUME,
     WARP_SPEED,
     ALIGNMENT_SEEK_THRESHOLD,
+    ALIGNMENT_MUTE_FOLLOWERS,
 ];
 
 configs.forEach((config) => {
