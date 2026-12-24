@@ -31,6 +31,10 @@ const manifest = {
             run_at: "document_idle",
         },
     ],
+    background: {
+        service_worker: "dist/background.js",
+        type: "module",
+    },
     permissions: ["storage"],
 };
 
