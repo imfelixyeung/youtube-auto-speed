@@ -424,7 +424,7 @@ import { clamp } from "./utils/clamp";
                     continue;
                 }
 
-                if (!x2speed.seek.hasChildNodes()) {
+                if (x2speed.seek.textContent !== "2x") {
                     onBoostEnd();
                 } else {
                     onBoostStart();
