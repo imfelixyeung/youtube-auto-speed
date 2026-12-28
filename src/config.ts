@@ -8,6 +8,7 @@ import {
     easeSinInOut,
 } from "d3-ease";
 import { BooleanConfig } from "./config/types/boolean";
+import { ConfigCategory } from "./config/types/category";
 import { ChoiceConfig } from "./config/types/choice";
 import { NumberConfig } from "./config/types/number";
 
@@ -175,4 +176,41 @@ export const ALIGNMENT_MUTE_FOLLOWERS = new BooleanConfig({
     displayName: "Alignment mute followers",
     storageKey: "alignmentMuteFollowers",
     defaultValue: true,
+});
+
+export const AUTO_SPEED_CATEGORY = new ConfigCategory({
+    displayName: "Auto Speed",
+    description: "Automatically speeds up YouTube when nobody is speaking",
+    configs: [
+        ENABLED,
+        ALWAYS_SHOW_CHART,
+        FILTER_SQUARE_BRACKETS,
+        FILTER_PARENTHESES,
+        RAMP_DURATION,
+        TALKING_SPEED,
+        BOOST_SPEED,
+        SILENT_SPEED,
+        SMART_SKIP_SPEED,
+        SKIP_SEGMENTS_SPEED,
+        PRESERVE_PITCH_ENABLED,
+        EASING_FUNCTION,
+    ],
+});
+
+export const REDACT_CATEGORY = new ConfigCategory({
+    displayName: "Redaction",
+    description: "Automatically censors potentially inappropriate words",
+    configs: [REDACT_ENABLED, REDACT_VOLUME],
+});
+
+export const VISUALS_CATEGORY = new ConfigCategory({
+    displayName: "Visuals",
+    description: "Enhance experience with visual effects",
+    configs: [WARP_SPEED],
+});
+
+export const ALIGNMENT_CATEGORY = new ConfigCategory({
+    displayName: "Alignment",
+    description: "Align and sync videos across multiple POVs",
+    configs: [ALIGNMENT_SEEK_THRESHOLD, ALIGNMENT_MUTE_FOLLOWERS],
 });
