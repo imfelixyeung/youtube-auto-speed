@@ -1,5 +1,23 @@
 # @imfelixyeung/youtube-auto-speed
 
+## 0.2.0
+
+### Minor Changes
+
+- [#20](https://github.com/imfelixyeung/youtube-auto-speed/pull/20) [`4c0b073`](https://github.com/imfelixyeung/youtube-auto-speed/commit/4c0b0730ea17883f8bc04ca407311cbcae08b44c) Thanks [@imfelixyeung](https://github.com/imfelixyeung)! - feat: add video alignment sync support for multiple povs
+
+- [#23](https://github.com/imfelixyeung/youtube-auto-speed/pull/23) [`ca9a9a4`](https://github.com/imfelixyeung/youtube-auto-speed/commit/ca9a9a4634c02c657bbae65b716e11d3a03419be) Thanks [@imfelixyeung](https://github.com/imfelixyeung)! - feat: add config categories and descriptions
+
+### Patch Changes
+
+- [#22](https://github.com/imfelixyeung/youtube-auto-speed/pull/22) [`1d865da`](https://github.com/imfelixyeung/youtube-auto-speed/commit/1d865da4def54690ddb9c12ff880a6606a4b9e47) Thanks [@imfelixyeung](https://github.com/imfelixyeung)! - fix: adjust 2x speed boost restore function detection
+
+- [#24](https://github.com/imfelixyeung/youtube-auto-speed/pull/24) [`1b35b65`](https://github.com/imfelixyeung/youtube-auto-speed/commit/1b35b65c0424b0232178a335da4e0061d23b47c8) Thanks [@imfelixyeung](https://github.com/imfelixyeung)! - fix: update cache key to force chart recalculations on skip interval changes
+
+- [#18](https://github.com/imfelixyeung/youtube-auto-speed/pull/18) [`92ed107`](https://github.com/imfelixyeung/youtube-auto-speed/commit/92ed1072c4a6fc8c06f5fab1c9b092971e939fa0) Thanks [@imfelixyeung](https://github.com/imfelixyeung)! - refactor: general refactoring
+
+- [#21](https://github.com/imfelixyeung/youtube-auto-speed/pull/21) [`32121ab`](https://github.com/imfelixyeung/youtube-auto-speed/commit/32121ab5e699ea9e7a9c6bdf1dda04af874c1d0b) Thanks [@imfelixyeung](https://github.com/imfelixyeung)! - fix: update seek selector and checking
+
 ## 0.1.0
 
 ### Minor Changes
