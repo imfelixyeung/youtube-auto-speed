@@ -1,5 +1,5 @@
 OUT_DIR := dist
-SRC := src/content.ts src/interceptor.ts src/popup.html
+SRC := src/content.ts src/interceptor.ts src/background.ts src/popup.html
 ZIP := youtube-auto-speed.zip
 
 .PHONY: build typecheck test clean zip

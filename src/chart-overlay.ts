@@ -20,7 +20,11 @@ import {
     type TimeSavedPoint,
     timeSavedAt,
 } from "./time-saved";
-import { type AutoSpeedConfig, autoSpeedConfigSpeedKeys } from "./types";
+import {
+    type AlignmentRole,
+    type AutoSpeedConfig,
+    autoSpeedConfigSpeedKeys,
+} from "./types";
 import { cssVar } from "./utils/css-var";
 import { Warpspeed } from "./warpspeed";
 
@@ -56,7 +60,24 @@ export type ChartOverlay = {
      * and the time-saved element is hidden.
      */
     setBadgeActive: (active: boolean) => void;
+    setAlignmentRole: (role: AlignmentRole) => void;
+    setAlignmentOffset: (offsetSeconds: number | null) => void;
 };
+
+/** Badge text for the alignment role, including the follower's offset if known. */
+export function formatAlignmentRoleText(
+    role: AlignmentRole,
+    offsetSeconds: number | null,
+): string {
+    if (role === "master") return "MASTER";
+    if (role !== "follower") return "sync";
+
+    if (offsetSeconds === null) return "follower";
+
+    const rounded = Math.round(offsetSeconds);
+    const sign = rounded > 0 ? "+" : "";
+    return `follower ${sign}${rounded}s`;
+}
 
 Chart.register(
     LineController,
@@ -82,12 +103,16 @@ export function createChartOverlay(
     options: {
         onBoostStart: () => void;
         onBoostEnd: () => void;
+        onAlignmentToggle: () => void;
     },
 ): ChartOverlay {
     let overlay: HTMLElement | null = null;
     let volumeBadge: HTMLElement | null = null;
     let speedBadge: HTMLElement | null = null;
     let timeSaved: HTMLElement | null = null;
+    let alignmentRole: HTMLElement | null = null;
+    let currentAlignmentRole: AlignmentRole = "standalone";
+    let alignmentOffsetSeconds: number | null = null;
     let badgeActive = true;
     let chart: Chart | null = null;
     let warpspeed: Warpspeed | null = null;
@@ -128,9 +153,21 @@ export function createChartOverlay(
         speedBadge.setAttribute("data-auto-speed-badge", "");
         speedBadge.textContent = "1.00x";
 
+        alignmentRole = document.createElement("button");
+        alignmentRole.className = "auto-speed-alignment-role";
+        alignmentRole.setAttribute("auto-speed-alignment-role", "");
+        alignmentRole.dataset.role = "standalone";
+        alignmentRole.textContent = "sync";
+
+        alignmentRole.addEventListener("click", (e) => {
+            e.stopPropagation();
+            options.onAlignmentToggle();
+        });
+
         statusEl.appendChild(timeSaved);
         statusEl.appendChild(volumeBadge);
         statusEl.appendChild(speedBadge);
+        statusEl.appendChild(alignmentRole);
         return statusEl;
     }
 
@@ -440,6 +477,28 @@ export function createChartOverlay(
         warpspeed?.draw();
     }
 
+    function renderAlignmentRole() {
+        if (!alignmentRole) return;
+        const text = formatAlignmentRoleText(
+            currentAlignmentRole,
+            alignmentOffsetSeconds,
+        );
+        if (alignmentRole.textContent !== text) {
+            alignmentRole.textContent = text;
+        }
+        alignmentRole.dataset.role = currentAlignmentRole;
+    }
+
+    function setAlignmentRole(role: AlignmentRole) {
+        currentAlignmentRole = role;
+        renderAlignmentRole();
+    }
+
+    function setAlignmentOffset(offsetSeconds: number | null) {
+        alignmentOffsetSeconds = offsetSeconds;
+        renderAlignmentRole();
+    }
+
     return {
         attach,
         update,
@@ -452,5 +511,7 @@ export function createChartOverlay(
         getTimeSavedAt,
         getExpectedTimeSaved,
         setBadgeActive,
+        setAlignmentRole,
+        setAlignmentOffset,
     };
 }

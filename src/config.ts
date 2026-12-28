@@ -160,3 +160,19 @@ export const WARP_SPEED = new BooleanConfig({
     storageKey: "warpSpeedEnabled",
     defaultValue: false,
 });
+
+/** Gap in seconds at which an alignment follower seeks instead of ramping speed. 0 disables seeking. */
+export const ALIGNMENT_SEEK_THRESHOLD = new NumberConfig({
+    displayName: "Alignment seek (s)",
+    storageKey: "alignmentSeekThreshold",
+    defaultValue: 0,
+    min: 0,
+    max: 300,
+    step: 0.1,
+});
+
+export const ALIGNMENT_MUTE_FOLLOWERS = new BooleanConfig({
+    displayName: "Alignment mute followers",
+    storageKey: "alignmentMuteFollowers",
+    defaultValue: true,
+});

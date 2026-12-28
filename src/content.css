@@ -53,9 +53,27 @@
 
         .auto-speed-badge,
         .auto-volume-badge,
-        .auto-speed-time-saved {
+        .auto-speed-time-saved,
+        .auto-speed-alignment-role {
             display: grid;
             place-items: center;
+        }
+
+        .auto-speed-alignment-role {
+            border: 0;
+            padding: 0;
+            background: transparent;
+            color: #a3a3a3;
+            font: inherit;
+            cursor: pointer;
+
+            &[data-role="master"] {
+                color: #4ade80;
+            }
+
+            &:hover {
+                color: #fff;
+            }
         }
 
         .auto-speed-time-saved--hidden {
