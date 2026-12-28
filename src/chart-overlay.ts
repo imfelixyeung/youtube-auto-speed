@@ -31,7 +31,7 @@ import { Warpspeed } from "./warpspeed";
 export type ChartData = {
     video: HTMLVideoElement | null;
     intervals: TimedIntervalWithNumberData[];
-    captionVersion: number;
+    intervalVersion: number;
     config: AutoSpeedConfig;
 };
 
@@ -337,12 +337,12 @@ export function createChartOverlay(
         }
 
         const speeds = autoSpeedConfigSpeedKeys.map((k) => data.config[k]);
-        // Only resample and rerender when captions, duration, or speed config
+        // Only resample and rerender when intervals, duration, or speed config
         // actually change. Otherwise the point data is identical, and calling
         // `chart.update` again would redundantly re-render on every player DOM
         // mutation that reaches `checkForVideo`.
         const cacheKey = [
-            data.captionVersion,
+            data.intervalVersion,
             duration.toFixed(3),
             data.config.boostAt,
             data.config.rampDurationSeconds,

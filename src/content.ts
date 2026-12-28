@@ -149,7 +149,11 @@ import { clamp } from "./utils/clamp";
             }),
         },
     ]);
-    let captionVersion = 0;
+    // Bumped whenever interval data changes so the chart overlay knows to
+    // resample its cached speed curve. Manual rather than derived from every
+    // `flatten(true)` so high-frequency alignment rate updates don't trigger
+    // redundant resamples.
+    let intervalVersion = 0;
     let currentVideoId: string | null = null;
     let x2speed: {
         seek: HTMLElement;
@@ -281,7 +285,7 @@ import { clamp } from "./utils/clamp";
         overlay.update({
             video,
             intervals: speedTracks.flatten().intervals,
-            captionVersion,
+            intervalVersion,
             config,
         });
     }
@@ -498,7 +502,7 @@ import { clamp } from "./utils/clamp";
         ) as unknown as TimedIntervalWithNumberData[];
         speedTracks.flatten(true);
         volumeTracks.flatten(true);
-        captionVersion++;
+        intervalVersion++;
         log(
             `Loaded ${speedTracks.get("silent").intervals.length} caption intervals (${source})`,
         );
@@ -517,6 +521,7 @@ import { clamp } from "./utils/clamp";
     function applySmartSkips(data: SmartSkipIntervals) {
         speedTracks.get("smartSkip").intervals =
             data as unknown as TimedIntervalWithNumberData[];
+        intervalVersion++;
         speedTracks.flatten(true);
         log(`Loaded ${data.length} smart skip intervals`, data);
         updateSpeed();
@@ -529,6 +534,7 @@ import { clamp } from "./utils/clamp";
             const [start, end] = seg.segment;
             return new TimedInterval(start, end);
         });
+        intervalVersion++;
         speedTracks.flatten(true);
         log(`Loaded ${data.length} skip segments intervals`, data);
         updateSpeed();
@@ -576,7 +582,7 @@ import { clamp } from "./utils/clamp";
 
         initSkipSegments();
 
-        captionVersion++;
+        intervalVersion++;
 
         updateSpeed();
         updateChart();
