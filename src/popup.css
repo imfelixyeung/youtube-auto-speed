@@ -6,5 +6,9 @@
 }
 
 .row {
-    @apply mb-3 w-full justify-between;
+    @apply mb-1 w-full justify-between;
+}
+
+.config-category-description {
+    @apply mt-0.5 text-xs opacity-60;
 }
